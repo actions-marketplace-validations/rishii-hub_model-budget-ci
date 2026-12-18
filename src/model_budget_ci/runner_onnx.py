@@ -36,12 +36,14 @@ class BenchmarkResult:
     onnxruntime_version: str
     cpu_count: int
     intra_op_num_threads: int
+    iqr_ms: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to a JSON-serializable dictionary."""
         return {
             "p50_ms": self.p50_ms,
             "p95_ms": self.p95_ms,
+            "iqr_ms": self.iqr_ms,
             "file_size_mb": self.file_size_mb,
             "providers": self.providers,
             "outputs": [array.tolist() for array in self.outputs],
@@ -126,6 +128,7 @@ def run_onnx_benchmark(
     return BenchmarkResult(
         p50_ms=latency_stats["p50_ms"],
         p95_ms=latency_stats["p95_ms"],
+        iqr_ms=latency_stats["iqr_ms"],
         file_size_mb=worker_result["file_size_mb"],
         providers=worker_result["providers"],
         outputs=outputs,
