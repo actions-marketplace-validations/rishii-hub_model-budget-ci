@@ -1,0 +1,105 @@
+name: model-budget-ci
+description: Enforce size, latency, memory, and output-drift budgets for ONNX models.
+author: model-budget-ci
+
+inputs:
+  candidate:
+    description: Path to the candidate ONNX model.
+    required: true
+  config:
+    description: Path to the budget TOML configuration.
+    required: false
+    default: budget.toml
+  baseline:
+    description: Optional path to a baseline ONNX model for regressions and output drift.
+    required: false
+  baseline-json:
+    description: Optional path to a baseline JSON snapshot for metric regressions.
+    required: false
+  input-npz:
+    description: Optional path to an NPZ archive of named input arrays.
+    required: false
+  python-version:
+    description: Python version used to run model-budget-ci.
+    required: false
+    default: "3.12"
+  json-out:
+    description: Path for the JSON gate report.
+    required: false
+    default: model-budget-report.json
+  markdown-out:
+    description: Path for the Markdown gate report.
+    required: false
+    default: model-budget-report.md
+
+outputs:
+  passed:
+    description: Whether the budget gate passed ("true" or "false").
+    value: ${{ steps.check.outputs.passed }}
+  json-report:
+    description: Path to the JSON gate report.
+    value: ${{ steps.check.outputs.json-report }}
+  markdown-report:
+    description: Path to the Markdown gate report.
+    value: ${{ steps.check.outputs.markdown-report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install model-budget-ci
+      shell: bash
+      run: python -m pip install --no-cache-dir "${{ github.action_path }}"
+
+    - name: Check model budgets
+      id: check
+      shell: bash
+      env:
+        CANDIDATE: ${{ inputs.candidate }}
+        CONFIG: ${{ inputs.config }}
+        BASELINE: ${{ inputs.baseline }}
+        BASELINE_JSON: ${{ inputs.baseline-json }}
+        INPUT_NPZ: ${{ inputs.input-npz }}
+        JSON_OUT: ${{ inputs.json-out }}
+        MARKDOWN_OUT: ${{ inputs.markdown-out }}
+      run: |
+        args=(
+          --config "$CONFIG"
+          --json-out "$JSON_OUT"
+          --markdown-out "$MARKDOWN_OUT"
+        )
+        if [[ -n "$BASELINE" ]]; then
+          args+=(--baseline "$BASELINE")
+        fi
+        if [[ -n "$BASELINE_JSON" ]]; then
+          args+=(--baseline-json "$BASELINE_JSON")
+        fi
+        if [[ -n "$INPUT_NPZ" ]]; then
+          args+=(--input-npz "$INPUT_NPZ")
+        fi
+
+        set +e
+        model-budget-ci check --candidate "$CANDIDATE" "${args[@]}"
+        exit_code=$?
+        set -e
+
+        if [[ -f "$MARKDOWN_OUT" ]]; then
+          cat "$MARKDOWN_OUT" >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+        if [[ "$exit_code" -eq 0 ]]; then
+          passed=true
+        else
+          passed=false
+        fi
+        {
+          printf 'passed=%s\n' "$passed"
+          printf 'json-report=%s\n' "$JSON_OUT"
+          printf 'markdown-report=%s\n' "$MARKDOWN_OUT"
+        } >> "$GITHUB_OUTPUT"
+
+        exit "$exit_code"
