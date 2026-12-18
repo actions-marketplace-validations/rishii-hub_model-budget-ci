@@ -1,32 +1,41 @@
-"""ONNX CPU benchmark runner."""
+"""Isolated ONNX CPU benchmark runner."""
 
 from __future__ import annotations
 
+import json
 import os
-import time
+import subprocess
+import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-import onnxruntime as ort
+
+from model_budget_ci.metrics import compute_latency_stats
 
 
 class ModelRunnerError(Exception):
-    """Raised when a model file is missing, unreadable, or corrupt."""
-
-    pass
+    """Raised when a model file is missing, unreadable, or cannot be benchmarked."""
 
 
 @dataclass(frozen=True)
 class BenchmarkResult:
-    """Result of an ONNX model benchmark run."""
+    """Result and environment metadata for an isolated ONNX benchmark run."""
 
     p50_ms: float
     p95_ms: float
     file_size_mb: float
     providers: list[str]
     outputs: list[np.ndarray]
+    peak_rss_mb: float
+    sha256: str
+    os: str
+    python_version: str
+    onnxruntime_version: str
+    cpu_count: int
+    intra_op_num_threads: int
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to a JSON-serializable dictionary."""
@@ -35,7 +44,14 @@ class BenchmarkResult:
             "p95_ms": self.p95_ms,
             "file_size_mb": self.file_size_mb,
             "providers": self.providers,
-            "outputs": [arr.tolist() for arr in self.outputs],
+            "outputs": [array.tolist() for array in self.outputs],
+            "peak_rss_mb": self.peak_rss_mb,
+            "sha256": self.sha256,
+            "os": self.os,
+            "python_version": self.python_version,
+            "onnxruntime_version": self.onnxruntime_version,
+            "cpu_count": self.cpu_count,
+            "intra_op_num_threads": self.intra_op_num_threads,
         }
 
 
@@ -48,27 +64,20 @@ def run_onnx_benchmark(
     input_data: dict[str, np.ndarray] | None = None,
     seed: int = 42,
 ) -> BenchmarkResult:
-    """
-    Run an ONNX model benchmark on CPU.
+    """Benchmark an ONNX model on CPU in a fresh child process.
 
     Args:
         model_path: Path to the .onnx model file.
         warmup_iterations: Number of warmup inference runs (not timed).
         benchmark_iterations: Number of timed inference runs.
         intra_op_num_threads: Number of threads for intra-op parallelism.
-        input_data: Optional dict mapping input names to numpy arrays.
-            If not provided, deterministic dummy inputs are generated from the model signature.
+        input_data: Optional input arrays keyed by the model's input names.
         seed: Random seed for deterministic dummy input generation.
 
-    Returns:
-        BenchmarkResult with p50_ms, p95_ms, file_size_mb, providers, and raw outputs.
-
     Raises:
-        ModelRunnerError: If the model file is missing, unreadable, or corrupt.
+        ModelRunnerError: If validation, inference, or the worker process fails.
     """
     model_path = Path(model_path)
-
-    # Check file exists and is readable
     if not model_path.exists():
         raise ModelRunnerError(f"Model file not found: {model_path}")
     if not model_path.is_file():
@@ -76,94 +85,55 @@ def run_onnx_benchmark(
     if not os.access(model_path, os.R_OK):
         raise ModelRunnerError(f"Model file is not readable: {model_path}")
 
-    # Get file size in MB
-    file_size_mb = model_path.stat().st_size / (1024 * 1024)
+    with tempfile.TemporaryDirectory(prefix="model-budget-ci-") as temporary_directory:
+        temporary_path = Path(temporary_directory)
+        input_path = temporary_path / "inputs.npz"
+        output_path = temporary_path / "outputs.npz"
+        if input_data is not None:
+            np.savez(input_path, **input_data)
 
-    # Configure session options
-    sess_options = ort.SessionOptions()
-    sess_options.intra_op_num_threads = intra_op_num_threads
-    sess_options.inter_op_num_threads = 1
-    sess_options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-
-    # Force CPUExecutionProvider only
-    providers = ["CPUExecutionProvider"]
-
-    try:
-        session = ort.InferenceSession(
-            str(model_path),
-            sess_options=sess_options,
-            providers=providers,
+        config = {
+            "model_path": str(model_path.resolve()),
+            "input_path": str(input_path) if input_data is not None else None,
+            "output_path": str(output_path),
+            "warmup_iterations": warmup_iterations,
+            "benchmark_iterations": benchmark_iterations,
+            "intra_op_num_threads": intra_op_num_threads,
+            "seed": seed,
+        }
+        worker_path = Path(__file__).with_name("_runner_worker.py")
+        completed = subprocess.run(
+            [sys.executable, str(worker_path), json.dumps(config)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
         )
-    except Exception as e:
-        raise ModelRunnerError(f"Failed to load ONNX model: {e}") from e
+        if completed.returncode != 0:
+            detail = completed.stderr.strip() or completed.stdout.strip()
+            raise ModelRunnerError(
+                f"Benchmark worker failed: {detail or 'unknown worker error'}"
+            )
 
-    # Verify CPUExecutionProvider is active
-    active_providers = session.get_providers()
-    if "CPUExecutionProvider" not in active_providers:
-        raise ModelRunnerError(
-            f"CPUExecutionProvider not active. Active providers: {active_providers}"
-        )
+        try:
+            worker_result = json.loads(completed.stdout)
+            with np.load(output_path, allow_pickle=False) as archive:
+                outputs = [archive[f"arr_{index}"] for index in range(len(archive.files))]
+        except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+            raise ModelRunnerError(f"Invalid benchmark worker result: {exc}") from exc
 
-    # Get input metadata
-    input_meta = session.get_inputs()
-    if not input_meta:
-        raise ModelRunnerError("Model has no inputs")
-
-    # Prepare input data
-    if input_data is None:
-        rng = np.random.default_rng(seed)
-        input_data = {}
-        for inp in input_meta:
-            # Generate deterministic dummy input based on shape and type
-            shape = [
-                dim if isinstance(dim, int) and dim > 0 else 1
-                for dim in inp.shape
-            ]
-            # Use appropriate dtype
-            if inp.type.startswith("tensor(float"):
-                dtype = np.float32
-            elif inp.type.startswith("tensor(double"):
-                dtype = np.float64
-            elif inp.type.startswith("tensor(int"):
-                dtype = np.int64
-            else:
-                dtype = np.float32
-            input_data[inp.name] = rng.standard_normal(shape).astype(dtype)
-
-    # Validate input_data matches expected inputs
-    expected_names = {inp.name for inp in input_meta}
-    provided_names = set(input_data.keys())
-    if expected_names != provided_names:
-        raise ModelRunnerError(
-            f"Input names mismatch. Expected: {expected_names}, Got: {provided_names}"
-        )
-
-    # Warmup runs
-    for _ in range(warmup_iterations):
-        session.run(None, input_data)
-
-    # Timed benchmark runs
-    latencies_ns: list[int] = []
-    outputs: list[np.ndarray] | None = None
-
-    for _ in range(benchmark_iterations):
-        start_ns = time.perf_counter_ns()
-        outputs = session.run(None, input_data)
-        end_ns = time.perf_counter_ns()
-        latencies_ns.append(end_ns - start_ns)
-
-    if outputs is None:
-        raise ModelRunnerError("No outputs produced during benchmark")
-
-    # Compute percentiles
-    latencies_ms = np.array(latencies_ns, dtype=np.float64) / 1_000_000.0
-    p50_ms = float(np.percentile(latencies_ms, 50))
-    p95_ms = float(np.percentile(latencies_ms, 95))
-
+    latency_stats = compute_latency_stats(worker_result["latencies_ms"])
     return BenchmarkResult(
-        p50_ms=p50_ms,
-        p95_ms=p95_ms,
-        file_size_mb=file_size_mb,
-        providers=active_providers,
+        p50_ms=latency_stats["p50_ms"],
+        p95_ms=latency_stats["p95_ms"],
+        file_size_mb=worker_result["file_size_mb"],
+        providers=worker_result["providers"],
         outputs=outputs,
+        peak_rss_mb=worker_result["peak_rss_mb"],
+        sha256=worker_result["sha256"],
+        os=worker_result["os"],
+        python_version=worker_result["python_version"],
+        onnxruntime_version=worker_result["onnxruntime_version"],
+        cpu_count=worker_result["cpu_count"],
+        intra_op_num_threads=worker_result["intra_op_num_threads"],
     )

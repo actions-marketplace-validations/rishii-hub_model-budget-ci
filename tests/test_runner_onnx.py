@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
+import platform
+import re
 from pathlib import Path
 
 import numpy as np
 import onnx
+import onnxruntime as ort
 import pytest
 from onnx import TensorProto, helper
 
@@ -17,7 +23,8 @@ def create_tiny_onnx_model(output_path: Path) -> None:
     # Input
     X = helper.make_tensor_value_info("X", TensorProto.FLOAT, [1, 3, 4, 4])
     # Weight for Conv
-    W = helper.make_tensor("W", TensorProto.FLOAT, [3, 3, 3, 3], np.random.randn(3, 3, 3, 3).astype(np.float32))
+    weights = np.random.default_rng(42).standard_normal((3, 3, 3, 3), dtype=np.float32)
+    W = helper.make_tensor("W", TensorProto.FLOAT, [3, 3, 3, 3], weights)
     # Output
     Y = helper.make_tensor_value_info("Y", TensorProto.FLOAT, [1, 3, 2, 2])
     # Conv node
@@ -67,6 +74,15 @@ def test_valid_model_runs_cleanly(tmp_path: Path) -> None:
     assert "CPUExecutionProvider" in result.providers, "CPUExecutionProvider should be active"
     assert len(result.outputs) > 0, "Should have outputs"
     assert isinstance(result.outputs[0], np.ndarray), "Output should be numpy array"
+    assert result.peak_rss_mb > 0
+    assert re.fullmatch(r"[0-9a-f]{64}", result.sha256)
+    with model_path.open("rb") as model_file:
+        assert result.sha256 == hashlib.file_digest(model_file, "sha256").hexdigest()
+    assert result.os == platform.system()
+    assert result.python_version == platform.python_version()
+    assert result.onnxruntime_version == ort.__version__
+    assert result.cpu_count == (os.cpu_count() or 1)
+    assert result.intra_op_num_threads == 1
 
 
 def test_corrupt_model_raises_error(tmp_path: Path) -> None:
@@ -112,6 +128,13 @@ def test_benchmark_result_to_dict() -> None:
         file_size_mb=0.5,
         providers=["CPUExecutionProvider"],
         outputs=[dummy_output],
+        peak_rss_mb=128.0,
+        sha256="a" * 64,
+        os="Windows",
+        python_version="3.12.0",
+        onnxruntime_version="1.0.0",
+        cpu_count=8,
+        intra_op_num_threads=1,
     )
     d = result.to_dict()
     assert d["p50_ms"] == 1.5
@@ -119,6 +142,14 @@ def test_benchmark_result_to_dict() -> None:
     assert d["file_size_mb"] == 0.5
     assert d["providers"] == ["CPUExecutionProvider"]
     assert d["outputs"] == [[[1.0, 2.0], [3.0, 4.0]]]
+    assert d["peak_rss_mb"] == 128.0
+    assert d["sha256"] == "a" * 64
+    assert d["os"] == "Windows"
+    assert d["python_version"] == "3.12.0"
+    assert d["onnxruntime_version"] == "1.0.0"
+    assert d["cpu_count"] == 8
+    assert d["intra_op_num_threads"] == 1
+    json.dumps(d)
 
 
 def test_custom_input_data(tmp_path: Path) -> None:
