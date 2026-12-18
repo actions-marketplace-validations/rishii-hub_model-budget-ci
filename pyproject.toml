@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77.0.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "model-budget-ci"
+version = "0.1.0"
+description = "Automated CI check for ONNX AI models: blocks pull requests if a model gets bigger, slower, uses more memory, or changes its output."
+readme = "README.md"
+license = "Apache-2.0" 
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "onnxruntime",
+    "numpy",
+    "psutil",
+    "typer",
+    "rich",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "ruff",
+    "onnx",
+]
+
+[project.scripts]
+model-budget-ci = "model_budget_ci.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
