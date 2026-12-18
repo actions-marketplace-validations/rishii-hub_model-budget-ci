@@ -72,7 +72,7 @@ jobs:
           [[ "$MARKDOWN_REPORT" == "pass-report.md" ]]
           test -s "$JSON_REPORT"
           test -s "$MARKDOWN_REPORT"
-          grep -F '# Model Budget Gate: PASS' "$GITHUB_STEP_SUMMARY"
+          grep -F '# Model Budget Gate: PASS' "$MARKDOWN_REPORT"
 
       - name: Verify failing candidate exits with code 1
         shell: bash
