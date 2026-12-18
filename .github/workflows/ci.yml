@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and development dependencies
+        run: python -m pip install ".[dev]"
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Test
+        run: pytest -v
+
+  action-smoke:
+    name: Composite action smoke test
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python for the demo generator
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install demo generator dependencies
+        run: python -m pip install numpy onnx
+
+      - name: Generate demo models
+        run: python examples/generate_demo_models.py --out-dir demo-models
+
+      - name: Check passing candidate with the composite action
+        id: passing
+        uses: ./
+        with:
+          candidate: demo-models/candidate_pass.onnx
+          config: examples/budget.toml
+          baseline: demo-models/baseline.onnx
+          json-out: pass-report.json
+          markdown-out: pass-report.md
+
+      - name: Verify action outputs and Job Summary
+        shell: bash
+        env:
+          PASSED: ${{ steps.passing.outputs.passed }}
+          JSON_REPORT: ${{ steps.passing.outputs['json-report'] }}
+          MARKDOWN_REPORT: ${{ steps.passing.outputs['markdown-report'] }}
+        run: |
+          [[ "$PASSED" == "true" ]]
+          [[ "$JSON_REPORT" == "pass-report.json" ]]
+          [[ "$MARKDOWN_REPORT" == "pass-report.md" ]]
+          test -s "$JSON_REPORT"
+          test -s "$MARKDOWN_REPORT"
+          grep -F '# Model Budget Gate: PASS' "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify failing candidate exits with code 1
+        shell: bash
+        run: |
+          set +e
+          model-budget-ci check \
+            --candidate demo-models/candidate_fail.onnx \
+            --config examples/budget.toml \
+            --baseline demo-models/baseline.onnx \
+            --json-out fail-report.json \
+            --markdown-out fail-report.md
+          exit_code=$?
+          set -e
+
+          if [[ "$exit_code" -ne 1 ]]; then
+            printf 'Expected exit code 1, got %s\n' "$exit_code" >&2
+            exit 1
+          fi
+          test -s fail-report.json
+          test -s fail-report.md

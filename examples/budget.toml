@@ -1,0 +1,20 @@
+# Benchmark settings keep the demo quick while remaining deterministic.
+warmup_runs = 2
+timed_runs = 5
+intra_op_num_threads = 1
+seed = 42
+
+# Absolute limits: sizes are MiB and latencies are milliseconds.
+# Generous latency caps avoid host-dependent failures in this functional demo.
+max_file_size_mb = 0.5
+max_p50_ms = 10000.0
+max_p95_ms = 10000.0
+
+# Relative and output-drift limits require --baseline with an ONNX model.
+max_size_regression_pct = 5.0
+min_cosine_similarity = 0.999
+max_l2_distance = 0.01
+max_kl_divergence = 0.001
+
+# Latency variance only produces a warning; it never fails the gate.
+max_latency_iqr_ratio = 1.0
