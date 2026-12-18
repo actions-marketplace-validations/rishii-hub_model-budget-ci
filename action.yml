@@ -2,6 +2,10 @@ name: model-budget-ci
 description: Enforce size, latency, memory, and output-drift budgets for ONNX models.
 author: model-budget-ci
 
+branding:
+  icon: cpu
+  color: blue
+
 inputs:
   candidate:
     description: Path to the candidate ONNX model.
