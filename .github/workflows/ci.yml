@@ -25,7 +25,7 @@ jobs:
 
       - name: Install pinned development dependencies
         run: |
-          python -m pip install --only-binary :all: -r requirements.txt
+          python -m pip install --only-binary :all: --require-hashes -r requirements.txt
 
       - name: Lint
         run: ruff check .
@@ -51,7 +51,7 @@ jobs:
 
       - name: Install pinned demo generator dependencies
         run: |
-          python -m pip install --only-binary :all: -r requirements.txt
+          python -m pip install --only-binary :all: --require-hashes -r requirements.txt
 
       - name: Generate demo models
         run: python examples/generate_demo_models.py --out-dir demo-models
