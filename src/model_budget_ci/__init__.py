@@ -3,4 +3,4 @@
 from model_budget_ci.runner_onnx import ModelRunnerError, run_onnx_benchmark
 
 __all__ = ["ModelRunnerError", "run_onnx_benchmark"]
-__version__ = "0.1.1"
+__version__ = "0.1.2"

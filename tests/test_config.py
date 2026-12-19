@@ -167,3 +167,10 @@ min_cosine_similarity = -1
     assert config.max_file_size_mb == 0
     assert config.max_latency_iqr_ratio == 0
     assert config.min_cosine_similarity == -1
+
+def test_load_budget_config_accepts_utf8_bom(tmp_path: Path) -> None:
+    config_path = tmp_path / "bom_budget.toml"
+    config_path.write_bytes(b"\xef\xbb\xbfmax_file_size_mb = 5.0\nwarmup_runs = 2\n")
+    config = load_budget_config(config_path)
+    assert config.max_file_size_mb == 5.0
+    assert config.warmup_runs == 2

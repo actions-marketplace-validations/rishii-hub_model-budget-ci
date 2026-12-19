@@ -44,11 +44,11 @@ def load_budget_config(path: str | Path = "budget.toml") -> BudgetConfig:
     """Read a TOML budget file and return its validated configuration."""
     config_path = Path(path)
     try:
-        with config_path.open("rb") as config_file:
-            raw_config = tomllib.load(config_file)
+        raw_text = config_path.read_text(encoding="utf-8-sig")
+        raw_config = tomllib.loads(raw_text)
     except FileNotFoundError as exc:
         raise BudgetConfigError(f"Budget config file not found: {config_path}") from exc
-    except tomllib.TOMLDecodeError as exc:
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise BudgetConfigError(f"Invalid TOML in budget config {config_path}: {exc}") from exc
     except OSError as exc:
         raise BudgetConfigError(f"Could not read budget config {config_path}: {exc}") from exc

@@ -1,0 +1,11 @@
+# Budget configuration for gating an INT8 quantized MobileNetV2 against FP32.
+max_file_size_mb = 5.0
+max_p50_ms = 50.0
+max_p95_ms = 100.0
+min_cosine_similarity = 0.90
+max_kl_divergence = 0.50
+
+warmup_runs = 5
+timed_runs = 30
+intra_op_num_threads = 1
+seed = 42

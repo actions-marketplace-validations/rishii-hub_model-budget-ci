@@ -94,6 +94,32 @@ model-budget-ci check \
 
 The passing candidate has a tiny weight perturbation and exits `0`. The failing candidate has heavily changed weights plus 1 MiB of additional tensor data, so it violates size and drift budgets and exits `1`. The demo's generous latency limits keep its result independent of CI-host speed.
 
+### 5. Real-world quantization demo (MobileNetV2 FP32 vs. INT8)
+
+To test `model-budget-ci` on a production vision architecture, download ImageNet-trained MobileNetV2 (`mobilenetv2-12.onnx`, SHA-256 verified), apply ONNX Runtime static per-channel INT8 QDQ quantization, and gate the INT8 candidate against the FP32 baseline:
+
+```bash
+python examples/prepare_mobilenet_int8_demo.py --out-dir mobilenet-demo
+
+model-budget-ci check \
+  --candidate mobilenet-demo/mobilenetv2_int8.onnx \
+  --baseline mobilenet-demo/mobilenetv2_fp32.onnx \
+  --input-npz mobilenet-demo/sample_input.npz \
+  --config examples/mobilenet_budget.toml \
+  --markdown-out mobilenet-demo/report.md
+```
+
+Sample scorecard measured on Windows 11 (Python 3.12, `onnxruntime==1.32.0`, 1 intra-op thread):
+
+| Metric | FP32 Baseline | INT8 Candidate | Delta | Budget | Status |
+| --- | ---: | ---: | ---: | --- | :---: |
+| File size (MiB) | 13.3177 | 3.65567 | -72.550% | ≤ 5 MiB | PASS |
+| p50 latency (ms) | 7.18285 | 4.9633 | -30.901% | ≤ 50 ms | PASS |
+| p95 latency (ms) | 7.60439 | 5.69726 | -25.079% | ≤ 100 ms | PASS |
+| Peak RSS (MiB) | 83.5938 | 69.3516 | -17.037% | — | — |
+| Output 0 cosine similarity | — | 0.972516 | — | ≥ 0.9 | PASS |
+| Output 0 kl divergence | — | 0.149436 | — | ≤ 0.5 | PASS |
+
 ## GitHub Action
 
 The repository root contains a composite `action.yml`. It sets up Python, installs this package, runs the gate, appends the Markdown scorecard to the GitHub Job Summary, publishes outputs, and then returns the CLI's original exit code.
@@ -140,7 +166,7 @@ jobs:
           echo "Markdown: ${{ steps.budget.outputs['markdown-report'] }}"
 ```
 
-The local `uses: ./` form is intended for this repository or a vendored copy of the action. When consuming a published action from another repository, use its repository and release ref instead.
+The local `uses: ./` form is intended for this repository or a vendored copy of the action. From another repository, pin a published release tag such as `uses: rishii-hub/model-budget-ci@v0.1.2`.
 
 ### Action inputs
 
@@ -173,9 +199,13 @@ A budget failure still produces reports, outputs, and a Job Summary before the a
 
 ![GitHub Actions Job Summary](docs/assets/github-summary.png)
 
+*Passing candidate (`candidate_pass.onnx`) rendered in the GitHub Actions Job Summary.*
+
 ### Local CLI Gate Output
 
 ![Local CLI Gate Output](docs/assets/cli-output.png)
+
+*Blocked failing candidate (`candidate_fail.onnx`) caught by size and output-drift gates in the local CLI.*
 
 ## Example Markdown scorecard
 
