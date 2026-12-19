@@ -31,7 +31,7 @@ def test_identical_arrays_have_no_drift() -> None:
     assert drift["kl_divergence"] == pytest.approx(0.0)
 
 
-def test_perturbed_arrays_measure_fp32_to_int8_like_drift() -> None:
+def test_perturbed_arrays_measure_expected_drift() -> None:
     baseline = np.array([[1.0, 2.0, 3.0], [2.0, 1.0, 0.5]], dtype=np.float32)
     perturbation = np.array([[0.01, -0.02, 0.03], [-0.01, 0.02, 0.01]])
     candidate = baseline + perturbation

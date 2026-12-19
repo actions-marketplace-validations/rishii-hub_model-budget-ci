@@ -16,6 +16,21 @@ import onnxruntime as ort
 
 _BYTES_PER_MB = 1024 * 1024
 
+_ORT_DTYPE_MAP: dict[str, np.dtype[Any]] = {
+    "tensor(float)": np.dtype(np.float32),
+    "tensor(float16)": np.dtype(np.float16),
+    "tensor(double)": np.dtype(np.float64),
+    "tensor(int64)": np.dtype(np.int64),
+    "tensor(int32)": np.dtype(np.int32),
+    "tensor(int16)": np.dtype(np.int16),
+    "tensor(int8)": np.dtype(np.int8),
+    "tensor(uint8)": np.dtype(np.uint8),
+    "tensor(uint16)": np.dtype(np.uint16),
+    "tensor(uint32)": np.dtype(np.uint32),
+    "tensor(uint64)": np.dtype(np.uint64),
+    "tensor(bool)": np.dtype(np.bool_),
+}
+
 
 def _peak_rss_mb() -> float:
     """Return this process's peak resident set size in MiB."""
@@ -32,24 +47,37 @@ def _peak_rss_mb() -> float:
     return float(peak_rss / 1024)
 
 
+def _has_dynamic_dims(input_meta: list[Any]) -> bool:
+    """Return True if any model input contains symbolic or non-positive dims."""
+    for item in input_meta:
+        for dimension in item.shape:
+            if not isinstance(dimension, int) or dimension <= 0:
+                return True
+    return False
+
+
 def _dummy_inputs(session: ort.InferenceSession, seed: int) -> dict[str, np.ndarray]:
     """Generate deterministic inputs from an ONNX session's input signature."""
     rng = np.random.default_rng(seed)
     input_data: dict[str, np.ndarray] = {}
     for input_meta in session.get_inputs():
+        dtype = _ORT_DTYPE_MAP.get(input_meta.type)
+        if dtype is None:
+            raise ValueError(
+                f"Unsupported input tensor type {input_meta.type!r} for input "
+                f"{input_meta.name!r}; supply matching arrays via --input-npz"
+            )
         shape = [
             dimension if isinstance(dimension, int) and dimension > 0 else 1
             for dimension in input_meta.shape
         ]
-        if input_meta.type.startswith("tensor(float"):
-            dtype = np.float32
-        elif input_meta.type.startswith("tensor(double"):
-            dtype = np.float64
-        elif input_meta.type.startswith("tensor(int"):
-            dtype = np.int64
+        if np.issubdtype(dtype, np.floating):
+            array = rng.standard_normal(shape).astype(dtype)
+        elif dtype == np.dtype(np.bool_):
+            array = rng.integers(0, 2, size=shape).astype(np.bool_)
         else:
-            dtype = np.float32
-        input_data[input_meta.name] = rng.standard_normal(shape).astype(dtype)
+            array = rng.integers(0, 2, size=shape, dtype=dtype)
+        input_data[input_meta.name] = array
     return input_data
 
 
@@ -90,7 +118,8 @@ def _run_worker(config: dict[str, Any]) -> dict[str, Any]:
         raise RuntimeError("Model has no inputs")
 
     input_path = config["input_path"]
-    if input_path is None:
+    using_dummy_inputs = input_path is None
+    if using_dummy_inputs:
         input_data = _dummy_inputs(session, int(config["seed"]))
     else:
         with np.load(input_path, allow_pickle=False) as archive:
@@ -103,15 +132,26 @@ def _run_worker(config: dict[str, Any]) -> dict[str, Any]:
             f"Input names mismatch. Expected: {expected_names}, Got: {provided_names}"
         )
 
-    for _ in range(warmup_iterations):
-        session.run(None, input_data)
+    has_dynamic_dims = _has_dynamic_dims(input_meta)
+    try:
+        for _ in range(warmup_iterations):
+            session.run(None, input_data)
 
-    latencies_ns: list[int] = []
-    outputs: list[np.ndarray] | None = None
-    for _ in range(benchmark_iterations):
-        start_ns = time.perf_counter_ns()
-        outputs = session.run(None, input_data)
-        latencies_ns.append(time.perf_counter_ns() - start_ns)
+        latencies_ns: list[int] = []
+        outputs: list[np.ndarray] | None = None
+        for _ in range(benchmark_iterations):
+            start_ns = time.perf_counter_ns()
+            outputs = session.run(None, input_data)
+            latencies_ns.append(time.perf_counter_ns() - start_ns)
+    except Exception as exc:
+        if using_dummy_inputs and has_dynamic_dims:
+            raise RuntimeError(
+                "Inference failed with generated dummy inputs on a model with "
+                f"dynamic/symbolic input dimensions: {exc}. "
+                "Supply realistic inputs with --input-npz."
+            ) from exc
+        raise
+
     if outputs is None:
         raise RuntimeError("No outputs produced during benchmark")
 

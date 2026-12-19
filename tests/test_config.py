@@ -25,6 +25,7 @@ def test_load_budget_config_uses_defaults_for_empty_file(tmp_path: Path) -> None
     assert config.timed_runs == 30
     assert config.intra_op_num_threads == 1
     assert config.seed == 42
+    assert config.timeout_seconds == 300.0
     assert config.max_latency_iqr_ratio == 0.25
     assert config.max_file_size_mb is None
     assert config.max_size_regression_pct is None
@@ -39,6 +40,7 @@ warmup_runs = 2
 timed_runs = 12
 intra_op_num_threads = 4
 seed = 123
+timeout_seconds = 60.0
 max_file_size_mb = 100.5
 max_p50_ms = 20.0
 max_p95_ms = 35.5
@@ -61,6 +63,7 @@ max_latency_iqr_ratio = 0.4
         "timed_runs": 12,
         "intra_op_num_threads": 4,
         "seed": 123,
+        "timeout_seconds": 60.0,
         "max_file_size_mb": 100.5,
         "max_p50_ms": 20.0,
         "max_p95_ms": 35.5,
@@ -107,6 +110,8 @@ def test_load_budget_config_wraps_os_errors(tmp_path: Path) -> None:
         ("warmup_runs = -1", "warmup_runs"),
         ("timed_runs = 0", "timed_runs"),
         ("intra_op_num_threads = 0", "intra_op_num_threads"),
+        ("timeout_seconds = 0", "timeout_seconds"),
+        ("timeout_seconds = -1.0", "timeout_seconds"),
         ("max_file_size_mb = -1", "max_file_size_mb"),
         ("max_size_regression_pct = -0.1", "max_size_regression_pct"),
         ("max_l2_distance = -0.1", "max_l2_distance"),

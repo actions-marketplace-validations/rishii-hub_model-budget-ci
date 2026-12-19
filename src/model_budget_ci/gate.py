@@ -285,6 +285,14 @@ def evaluate_budget(
             )
 
     warnings: list[str] = []
+
+    # Warn about skipped checks (e.g., missing --baseline / --baseline-json)
+    skipped_metrics = [check.metric for check in checks if check.status == "SKIP"]
+    if skipped_metrics:
+        warnings.append(
+            f"Skipped checks (no baseline or drift data): {', '.join(sorted(skipped_metrics))}"
+        )
+
     noise_limit = config.max_latency_iqr_ratio
     p50_ms = candidate_metrics["p50_ms"]
     iqr_ms = candidate_metrics["iqr_ms"]

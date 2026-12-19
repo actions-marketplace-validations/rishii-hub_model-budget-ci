@@ -40,6 +40,7 @@ warmup_runs = 5
 timed_runs = 30
 intra_op_num_threads = 1
 seed = 42
+timeout_seconds = 300.0
 
 # Optional absolute limits. Uncomment and adjust for your model.
 # max_file_size_mb = 100.0
@@ -117,6 +118,7 @@ def _benchmark(
         intra_op_num_threads=config.intra_op_num_threads,
         input_data=inputs,
         seed=config.seed,
+        timeout_seconds=config.timeout_seconds,
     )
 
 

@@ -65,6 +65,7 @@ def run_onnx_benchmark(
     intra_op_num_threads: int = 1,
     input_data: dict[str, np.ndarray] | None = None,
     seed: int = 42,
+    timeout_seconds: float = 300.0,
 ) -> BenchmarkResult:
     """Benchmark an ONNX model on CPU in a fresh child process.
 
@@ -75,6 +76,7 @@ def run_onnx_benchmark(
         intra_op_num_threads: Number of threads for intra-op parallelism.
         input_data: Optional input arrays keyed by the model's input names.
         seed: Random seed for deterministic dummy input generation.
+        timeout_seconds: Maximum time to wait for the worker process (default 300s).
 
     Raises:
         ModelRunnerError: If validation, inference, or the worker process fails.
@@ -104,13 +106,19 @@ def run_onnx_benchmark(
             "seed": seed,
         }
         worker_path = Path(__file__).with_name("_runner_worker.py")
-        completed = subprocess.run(
-            [sys.executable, str(worker_path), json.dumps(config)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
+        try:
+            completed = subprocess.run(
+                [sys.executable, str(worker_path), json.dumps(config)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+                timeout=timeout_seconds,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ModelRunnerError(
+                f"Benchmark worker timed out after {timeout_seconds:g}s"
+            ) from exc
         if completed.returncode != 0:
             detail = completed.stderr.strip() or completed.stdout.strip()
             raise ModelRunnerError(

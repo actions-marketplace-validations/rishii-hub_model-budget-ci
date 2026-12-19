@@ -207,6 +207,7 @@ All keys are optional. Absolute limits apply to the candidate alone. Regression 
 | `max_l2_distance` | None | Number ≥ 0 | Maximum output L2 distance. |
 | `max_kl_divergence` | None | Number ≥ 0 | Maximum mean output KL divergence after softmax. |
 | `max_latency_iqr_ratio` | `0.25` | Number ≥ 0; ratio | Warn when latency IQR / p50 exceeds this value. |
+| `timeout_seconds` | `300.0` | Number > 0; seconds | Maximum time to wait for the benchmark worker process. |
 
 Unknown keys and invalid values are rejected with exit code `2`. See [`examples/budget.toml`](examples/budget.toml) for a complete, runnable configuration.
 
@@ -226,6 +227,13 @@ Unknown keys and invalid values are rejected with exit code `2`. See [`examples/
 | `2` | Usage, configuration, input, model-loading, inference, or report-writing error. | Fix the CI setup or inputs. |
 
 The composite action preserves these exact codes after writing available reports and outputs.
+
+## Scope & limitations
+
+- **CPU-only benchmarking** — The runner uses `CPUExecutionProvider` exclusively. GPU, NPU, or other execution providers are not supported.
+- **Single-file `.onnx` artifacts** — External-data sidecars (`.onnx.data`) are not hashed or included in `file_size_mb`. Only the primary `.onnx` file is measured.
+- **Dynamic/symbolic input dimensions** — When generating synthetic inputs, any dynamic or symbolic dimension (e.g., `"batch_size"`, `-1`) is replaced with `1`. For realistic variable shapes, pass `--input-npz` with concrete arrays matching your runtime inputs.
+- **`max_kl_divergence` applies softmax on the last axis** — This metric is intended for classification logits. Omit it for embeddings, regression models, or other output types where KL divergence after softmax is not meaningful.
 
 ## Development and CI
 

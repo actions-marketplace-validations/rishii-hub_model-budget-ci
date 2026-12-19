@@ -21,6 +21,7 @@ class BudgetConfig(BaseModel):
     timed_runs: int = Field(default=30, gt=0)
     intra_op_num_threads: int = Field(default=1, gt=0)
     seed: int = 42
+    timeout_seconds: float = Field(default=300.0, gt=0)
 
     max_file_size_mb: float | None = Field(default=None, ge=0)
     max_p50_ms: float | None = Field(default=None, ge=0)

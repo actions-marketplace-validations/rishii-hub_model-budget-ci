@@ -153,3 +153,79 @@ def test_low_iqr_does_not_warn() -> None:
     report = evaluate_budget(BudgetConfig(max_latency_iqr_ratio=0.25), make_result(iqr=2.5))
 
     assert report.warnings == []
+
+
+def test_zero_baseline_regression_check() -> None:
+    """Test regression check with zero baseline: 0->0 passes, 0->positive fails."""
+    config = BudgetConfig(
+        max_size_regression_pct=0,
+        max_p50_regression_pct=0,
+    )
+
+    # baseline=0, actual=0 -> delta_pct=0.0, should PASS
+    baseline_zero = make_result(size=0, p50=0)
+    candidate_zero = make_result(size=0, p50=0)
+    passing = evaluate_budget(config, candidate_zero, baseline=baseline_zero)
+    assert passing.passed
+    assert check_by_metric(passing, "size_regression_pct").actual == pytest.approx(0.0)
+    assert check_by_metric(passing, "p50_regression_pct").actual == pytest.approx(0.0)
+
+    # baseline=0, actual>0 -> delta_pct=None (undefined), should FAIL because actual > baseline
+    candidate_positive = make_result(size=1, p50=1)
+    failing = evaluate_budget(config, candidate_positive, baseline=baseline_zero)
+    assert not failing.passed
+    assert check_by_metric(failing, "size_regression_pct").status == "FAIL"
+    assert check_by_metric(failing, "p50_regression_pct").status == "FAIL"
+    assert check_by_metric(failing, "size_regression_pct").actual is None  # undefined
+    assert "undefined because the baseline is zero" in check_by_metric(failing, "size_regression_pct").message
+
+
+def test_skipped_checks_warning_surfaces_missing_baseline() -> None:
+    """Test that SKIP checks produce a visible warning listing skipped metrics."""
+    config = BudgetConfig(
+        max_size_regression_pct=5,
+        max_p50_regression_pct=5,
+        min_cosine_similarity=0.99,
+    )
+
+    # No baseline, no drift -> regression and drift checks skipped
+    report = evaluate_budget(config, make_result())
+
+    assert report.passed
+    skipped = [check.metric for check in report.checks if check.status == "SKIP"]
+    assert "size_regression_pct" in skipped
+    assert "p50_regression_pct" in skipped
+    assert "cosine_similarity" in skipped
+    assert "l2_distance" not in skipped  # no threshold configured
+
+    # Warning should list all skipped metrics
+    assert len(report.warnings) == 1
+    warning = report.warnings[0]
+    assert "Skipped checks" in warning
+    assert "size_regression_pct" in warning
+    assert "p50_regression_pct" in warning
+    assert "cosine_similarity" in warning
+
+
+def test_skipped_checks_warning_with_baseline_but_no_drift() -> None:
+    """Test warning when baseline provided but no drift data for configured drift thresholds."""
+    config = BudgetConfig(
+        max_size_regression_pct=5,
+        min_cosine_similarity=0.99,
+    )
+
+    # Baseline provided but no drift data
+    report = evaluate_budget(config, make_result(), baseline=make_result())
+
+    assert report.passed
+    skipped = [check.metric for check in report.checks if check.status == "SKIP"]
+    # Regression should NOT be skipped (baseline exists)
+    assert "size_regression_pct" not in skipped
+    # Drift should be skipped (no drift data)
+    assert "cosine_similarity" in skipped
+
+    assert len(report.warnings) == 1
+    warning = report.warnings[0]
+    assert "Skipped checks" in warning
+    assert "cosine_similarity" in warning
+    assert "size_regression_pct" not in warning
