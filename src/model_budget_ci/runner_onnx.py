@@ -1,7 +1,8 @@
-"""Isolated ONNX CPU benchmark runner."""
+﻿"""Isolated ONNX CPU benchmark runner."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -55,6 +56,12 @@ class BenchmarkResult:
             "cpu_count": self.cpu_count,
             "intra_op_num_threads": self.intra_op_num_threads,
         }
+
+
+def _sha256_file(path: Path) -> str:
+    """Return the hexadecimal SHA-256 digest of a model file."""
+    with path.open("rb") as model_file:
+        return hashlib.file_digest(model_file, "sha256").hexdigest()
 
 
 def run_onnx_benchmark(
@@ -141,7 +148,7 @@ def run_onnx_benchmark(
         providers=worker_result["providers"],
         outputs=outputs,
         peak_rss_mb=worker_result["peak_rss_mb"],
-        sha256=worker_result["sha256"],
+        sha256=_sha256_file(model_path),
         os=worker_result["os"],
         python_version=worker_result["python_version"],
         onnxruntime_version=worker_result["onnxruntime_version"],

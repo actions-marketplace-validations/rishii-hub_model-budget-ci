@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable
 
 import numpy as np
@@ -54,9 +55,11 @@ def compute_drift(
 
     baseline_norm = float(np.linalg.norm(baseline_flat))
     candidate_norm = float(np.linalg.norm(candidate_flat))
-    if baseline_norm == 0.0 and candidate_norm == 0.0:
+    baseline_is_zero = math.isclose(baseline_norm, 0.0, abs_tol=1e-12)
+    candidate_is_zero = math.isclose(candidate_norm, 0.0, abs_tol=1e-12)
+    if baseline_is_zero and candidate_is_zero:
         cosine_similarity = 1.0
-    elif baseline_norm == 0.0 or candidate_norm == 0.0:
+    elif baseline_is_zero or candidate_is_zero:
         cosine_similarity = 0.0
     else:
         cosine_similarity = float(

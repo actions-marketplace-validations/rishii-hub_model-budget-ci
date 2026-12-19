@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -40,7 +41,17 @@ def _make_model(weights: np.ndarray, *, include_padding: bool = False) -> onnx.M
 
 def generate_demo_models(out_dir: str | Path) -> dict[str, Path]:
     """Write the baseline, passing candidate, and failing candidate models."""
-    output_directory = Path(out_dir)
+    output_directory = Path(out_dir).resolve()
+    cwd_root = Path.cwd().resolve()
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if not (
+        output_directory.is_relative_to(cwd_root)
+        or output_directory.is_relative_to(temp_root)
+    ):
+        raise ValueError(
+            "Output directory must reside within the working or temp directory: "
+            f"{output_directory}"
+        )
     output_directory.mkdir(parents=True, exist_ok=True)
 
     rng = np.random.default_rng(42)

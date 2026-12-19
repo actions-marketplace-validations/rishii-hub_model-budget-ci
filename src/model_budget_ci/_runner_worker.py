@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import platform
@@ -156,16 +155,12 @@ def _run_worker(config: dict[str, Any]) -> dict[str, Any]:
         raise RuntimeError("No outputs produced during benchmark")
 
     peak_rss_mb = _peak_rss_mb()
-    with model_path.open("rb") as model_file:
-        sha256 = hashlib.file_digest(model_file, "sha256").hexdigest()
-
     np.savez(config["output_path"], *outputs)
     return {
         "latencies_ms": [latency_ns / 1_000_000 for latency_ns in latencies_ns],
         "file_size_mb": model_path.stat().st_size / _BYTES_PER_MB,
         "providers": active_providers,
         "peak_rss_mb": peak_rss_mb,
-        "sha256": sha256,
         "os": platform.system(),
         "python_version": platform.python_version(),
         "onnxruntime_version": ort.__version__,
