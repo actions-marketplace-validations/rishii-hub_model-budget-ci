@@ -1,5 +1,10 @@
 # model-budget-ci
 
+[![CI](https://github.com/rishii-hub/model-budget-ci/actions/workflows/ci.yml/badge.svg)](https://github.com/rishii-hub/model-budget-ci/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/rishii-hub/model-budget-ci)](https://github.com/rishii-hub/model-budget-ci/releases)
+[![License](https://img.shields.io/github/license/rishii-hub/model-budget-ci)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
+
 **Ship ONNX model changes with the same confidence as code changes.** `model-budget-ci` turns file size, CPU latency, peak memory, and output drift into explicit CI gates, blocking bloated, slower, or behavior-changing models before they merge.
 
 ## Why model-budget-ci?
@@ -161,6 +166,16 @@ Empty optional values are omitted from the CLI invocation. `baseline` and `basel
 | `markdown-report` | Path supplied through `markdown-out`. |
 
 A budget failure still produces reports, outputs, and a Job Summary before the action exits `1`. An operational error exits `2`; depending on where that error occurs, report files may not exist.
+
+## Screenshots
+
+### GitHub Actions Job Summary
+
+![GitHub Actions Job Summary](docs/assets/github-summary.png)
+
+### Local CLI Gate Output
+
+![Local CLI Gate Output](docs/assets/cli-output.png)
 
 ## Example Markdown scorecard
 
